@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package task;
+
+option go_package = "github.com/micro-service-sandbox/services/task-service/pb";
+
+service TaskService {
+  rpc CreateTask(CreateTaskRequest) returns (Task);
+  rpc GetTask(GetTaskRequest) returns (Task);
+  rpc ListTasks(ListTasksRequest) returns (ListTasksResponse);
+  rpc UpdateTask(UpdateTaskRequest) returns (Task);
+  rpc DeleteTask(DeleteTaskRequest) returns (DeleteTaskResponse);
+}
+
+message Task {
+  string id = 1;
+  string name = 2;
+  string user_id = 3;
+  string status = 4;
+  string user_name = 5;
+}
+
+message CreateTaskRequest {
+  string name = 1;
+  string user_id = 2;
+  string status = 3;
+}
+
+message GetTaskRequest {
+  string id = 1;
+}
+
+message ListTasksRequest {}
+
+message ListTasksResponse {
+  repeated Task tasks = 1;
+}
+
+message UpdateTaskRequest {
+  string id = 1;
+  string name = 2;
+  string user_id = 3;
+  string status = 4;
+}
+
+message DeleteTaskRequest {
+  string id = 1;
+}
+
+message DeleteTaskResponse {}

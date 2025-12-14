@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-task-pvc
+  namespace: microservice-sandbox
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-task-secret
+  namespace: microservice-sandbox
+type: Opaque
+stringData:
+  POSTGRES_USER: postgres
+  POSTGRES_PASSWORD: postgres
+  POSTGRES_DB: taskdb
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres-task
+  namespace: microservice-sandbox
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres-task
+  template:
+    metadata:
+      labels:
+        app: postgres-task
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:15-alpine
+          ports:
+            - containerPort: 5432
+          envFrom:
+            - secretRef:
+                name: postgres-task-secret
+          volumeMounts:
+            - name: postgres-storage
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - postgres
+            initialDelaySeconds: 5
+            periodSeconds: 5
+      volumes:
+        - name: postgres-storage
+          persistentVolumeClaim:
+            claimName: postgres-task-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-task
+  namespace: microservice-sandbox
+spec:
+  selector:
+    app: postgres-task
+  ports:
+    - port: 5432
+      targetPort: 5432

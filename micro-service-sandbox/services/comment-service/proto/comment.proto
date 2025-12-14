@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package comment;
+
+option go_package = "./;pb";
+
+service CommentService {
+  rpc CreateComment(CreateCommentRequest) returns (Comment);
+  rpc GetComment(GetCommentRequest) returns (Comment);
+  rpc ListComments(ListCommentsRequest) returns (ListCommentsResponse);
+  rpc ListCommentsByTask(ListCommentsByTaskRequest) returns (ListCommentsResponse);
+  rpc UpdateComment(UpdateCommentRequest) returns (Comment);
+  rpc DeleteComment(DeleteCommentRequest) returns (DeleteCommentResponse);
+}
+
+message Comment {
+  string id = 1;
+  string user_id = 2;
+  string task_id = 3;
+  string content = 4;
+  string user_name = 5;
+  string task_name = 6;
+}
+
+message CreateCommentRequest {
+  string user_id = 1;
+  string task_id = 2;
+  string content = 3;
+}
+
+message GetCommentRequest {
+  string id = 1;
+}
+
+message ListCommentsRequest {}
+
+message ListCommentsByTaskRequest {
+  string task_id = 1;
+}
+
+message ListCommentsResponse {
+  repeated Comment comments = 1;
+}
+
+message UpdateCommentRequest {
+  string id = 1;
+  string content = 2;
+}
+
+message DeleteCommentRequest {
+  string id = 1;
+}
+
+message DeleteCommentResponse {}

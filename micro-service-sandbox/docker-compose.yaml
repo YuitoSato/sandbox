@@ -1,0 +1,171 @@
+version: '3.8'
+
+services:
+  postgres-user:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: userdb
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres-user-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  postgres-task:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: taskdb
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-task-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  postgres-comment:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: commentdb
+    ports:
+      - "5435:5432"
+    volumes:
+      - postgres-comment-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  localstack:
+    image: localstack/localstack:3.0
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=sns,sqs
+      - DEBUG=1
+      - AWS_DEFAULT_REGION=us-east-1
+    volumes:
+      - localstack-data:/var/lib/localstack
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  localstack-init:
+    image: amazon/aws-cli:latest
+    depends_on:
+      - localstack
+    environment:
+      - AWS_ACCESS_KEY_ID=test
+      - AWS_SECRET_ACCESS_KEY=test
+      - AWS_DEFAULT_REGION=us-east-1
+    entrypoint: /bin/sh
+    command: >
+      -c "
+      sleep 10 &&
+      aws --endpoint-url=http://localstack:4566 sns create-topic --name user-events &&
+      aws --endpoint-url=http://localstack:4566 sns create-topic --name task-events &&
+      aws --endpoint-url=http://localstack:4566 sqs create-queue --queue-name task-service-user-queue &&
+      aws --endpoint-url=http://localstack:4566 sqs create-queue --queue-name comment-service-user-queue &&
+      aws --endpoint-url=http://localstack:4566 sqs create-queue --queue-name comment-service-task-queue &&
+      aws --endpoint-url=http://localstack:4566 sns subscribe --topic-arn arn:aws:sns:us-east-1:000000000000:user-events --protocol sqs --notification-endpoint arn:aws:sqs:us-east-1:000000000000:task-service-user-queue &&
+      aws --endpoint-url=http://localstack:4566 sns subscribe --topic-arn arn:aws:sns:us-east-1:000000000000:user-events --protocol sqs --notification-endpoint arn:aws:sqs:us-east-1:000000000000:comment-service-user-queue &&
+      aws --endpoint-url=http://localstack:4566 sns subscribe --topic-arn arn:aws:sns:us-east-1:000000000000:task-events --protocol sqs --notification-endpoint arn:aws:sqs:us-east-1:000000000000:comment-service-task-queue &&
+      echo 'LocalStack initialized!'
+      "
+
+  user-service:
+    build:
+      context: ./services/user-service
+      dockerfile: Dockerfile
+    ports:
+      - "50051:50051"
+    environment:
+      - DB_HOST=postgres-user
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=userdb
+      - AWS_ENDPOINT=http://localstack:4566
+      - SNS_TOPIC_ARN=arn:aws:sns:us-east-1:000000000000:user-events
+      - GRPC_PORT=50051
+    depends_on:
+      postgres-user:
+        condition: service_healthy
+      localstack-init:
+        condition: service_completed_successfully
+
+  task-service:
+    build:
+      context: ./services/task-service
+      dockerfile: Dockerfile
+    ports:
+      - "50052:50052"
+    environment:
+      - DB_HOST=postgres-task
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=taskdb
+      - AWS_ENDPOINT=http://localstack:4566
+      - SQS_QUEUE_URL=http://localstack:4566/000000000000/task-service-user-queue
+      - SNS_TASK_TOPIC_ARN=arn:aws:sns:us-east-1:000000000000:task-events
+      - GRPC_PORT=50052
+    depends_on:
+      postgres-task:
+        condition: service_healthy
+      localstack-init:
+        condition: service_completed_successfully
+
+  comment-service:
+    build:
+      context: ./services/comment-service
+      dockerfile: Dockerfile
+    ports:
+      - "50053:50053"
+    environment:
+      - DB_HOST=postgres-comment
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=commentdb
+      - AWS_ENDPOINT=http://localstack:4566
+      - SQS_USER_QUEUE_URL=http://localstack:4566/000000000000/comment-service-user-queue
+      - SQS_TASK_QUEUE_URL=http://localstack:4566/000000000000/comment-service-task-queue
+      - GRPC_PORT=50053
+    depends_on:
+      postgres-comment:
+        condition: service_healthy
+      localstack-init:
+        condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "4000:3000"
+    environment:
+      - USER_SERVICE_URL=user-service:50051
+      - TASK_SERVICE_URL=task-service:50052
+      - COMMENT_SERVICE_URL=comment-service:50053
+    depends_on:
+      - user-service
+      - task-service
+      - comment-service
+
+volumes:
+  postgres-user-data:
+  postgres-task-data:
+  postgres-comment-data:
+  localstack-data:
